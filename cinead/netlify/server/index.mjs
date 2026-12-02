@@ -1,12 +1,18 @@
-import { createCheckoutSession } from "./lib/checkout.mjs";
-import { createBrief, submitBrief, uploadBriefFile } from "./lib/briefs.mjs";
+import { confirmCheckout, createCheckoutSession, getAccount } from "./lib/billing.mjs";
+import { createBrief, uploadBriefFile } from "./lib/briefs.mjs";
+import { generateAd, getAd, listAds, streamVideo } from "./lib/ads.mjs";
 import { json } from "./lib/http.mjs";
 
 const routes = [
+  { method: "GET", pattern: /^\/api\/account$/, handle: () => getAccount() },
   { method: "POST", pattern: /^\/api\/checkout$/, handle: (req) => createCheckoutSession(req) },
+  { method: "POST", pattern: /^\/api\/checkout\/confirm$/, handle: (req) => confirmCheckout(req) },
   { method: "POST", pattern: /^\/api\/briefs$/, handle: (req) => createBrief(req) },
   { method: "POST", pattern: /^\/api\/briefs\/([^/]+)\/files$/, handle: (req, ctx, [id]) => uploadBriefFile(req, ctx, id) },
-  { method: "POST", pattern: /^\/api\/briefs\/([^/]+)\/submit$/, handle: (req, ctx, [id]) => submitBrief(id) },
+  { method: "POST", pattern: /^\/api\/briefs\/([^/]+)\/generate$/, handle: (req, ctx, [id]) => generateAd(req, ctx, id) },
+  { method: "GET", pattern: /^\/api\/ads$/, handle: () => listAds() },
+  { method: "GET", pattern: /^\/api\/ads\/([^/]+)$/, handle: (req, ctx, [id]) => getAd(req, ctx, id) },
+  { method: "GET", pattern: /^\/api\/ads\/([^/]+)\/video$/, handle: (req, ctx, [id]) => streamVideo(req, ctx, id) },
 ];
 
 export default async (req, context) => {
