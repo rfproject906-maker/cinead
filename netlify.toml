@@ -1,0 +1,8 @@
+[build]
+  base = "cinead"
+  command = "npm run build"
+  publish = "dist"
+
+[dev]
+  command = "npm --prefix cinead run dev"
+  targetPort = 5173
