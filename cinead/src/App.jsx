@@ -1,57 +1,32 @@
-jsx
+import { useEffect, useRef, useState } from "react";
+import { plans, formatEuro, perAdLabel } from "../shared/plans.js";
+import { MAX_FILES, MAX_FILE_BYTES, ACCEPTED_EXTENSIONS, isAcceptedFile, formatBytes } from "../shared/uploads.js";
 
-
-import { useState } from "react";
-
-const plans = [
-  {
-    name: "Starter",
-    price: "€19",
-    ads: "7 ads",
-    perAd: "€2.71 per ad",
-    description: "A simple place to start.",
-  },
-  {
-    name: "Creator",
-    price: "€39",
-    ads: "15 ads",
-    perAd: "€2.60 per ad",
-    description: "For creating ads throughout the month.",
-    recommended: true,
-  },
-  {
-    name: "Studio",
-    price: "€69",
-    ads: "30 ads",
-    perAd: "€2.30 per ad",
-    description: "More room for regular campaigns.",
-  },
+const STYLES = [
+  "Premium and elegant",
+  "Bold and energetic",
+  "Warm and friendly",
+  "Playful and colorful",
+  "Minimal and modern",
 ];
 
 const questions = [
   {
     question: "How long are the ads?",
-    answer: "Each ad is designed to be 10 seconds long and exported in 1080p.",
+    answer: "Each ad is 10 seconds long and exported in 1080p.",
   },
   {
-    question: "Does the demo generate a real video?",
-    answer:
-      "No. The demo form previews the information in your brief. AI video generation is not connected.",
+    question: "What can I upload?",
+    answer: `Your logo, product photos, brand guidelines, scripts or anything else that helps: images (JPG, PNG, WebP, GIF, SVG, HEIC), PDFs, documents, presentations, short video or audio clips and ZIP files. Up to ${MAX_FILES} files per ad, 5 MB each.`,
   },
   {
     question: "How do the monthly plans work?",
     answer:
-      "Each plan includes a set number of ads per month and is described as renewing monthly until cancelled. Billing is not connected in this demo.",
+      "Each plan is a monthly subscription with a set number of ads per month. It renews automatically each month until cancelled. Payments are handled securely by Stripe.",
   },
   {
-    question: "Do unused ads roll over?",
-    answer:
-      "Rollover rules have not been defined for this demo.",
-  },
-  {
-    question: "Can I cancel a plan here?",
-    answer:
-      "The plans are described as cancellable, but billing and cancellation are not connected in this demo.",
+    question: "Can I cancel my plan?",
+    answer: "Yes. Plans renew monthly until cancelled, and cancelling stops future renewals.",
   },
 ];
 
@@ -62,7 +37,7 @@ function Navbar() {
     ["#features", "Features"],
     ["#how-it-works", "How it works"],
     ["#pricing", "Pricing"],
-    ["#demo", "Demo"],
+    ["#create", "Create"],
     ["#faq", "FAQ"],
   ];
 
@@ -84,12 +59,12 @@ function Navbar() {
               {label}
             </a>
           ))}
-          <a className="button button-dark mobile-cta" href="#demo" onClick={closeMenu}>
+          <a className="button button-primary mobile-cta" href="#create" onClick={closeMenu}>
             Create an ad
           </a>
         </div>
 
-        <a className="button button-dark desktop-cta" href="#demo">
+        <a className="button button-primary desktop-cta" href="#create">
           Create an ad
         </a>
 
@@ -126,16 +101,16 @@ function Hero() {
 
           <p className="hero-description">
             Give your ad a clear story and a cinematic look. Each video is
-            designed to be 10 seconds long and exported in 1080p.
+            10 seconds long and exported in 1080p.
           </p>
 
           <div className="hero-actions">
-            <a className="button button-dark" href="#demo">Create an ad</a>
-            <a className="button button-light" href="#pricing">See pricing</a>
+            <a className="button button-primary" href="#create">Create an ad</a>
+            <a className="button button-ghost" href="#pricing">See pricing</a>
           </div>
 
           <p className="hero-note">
-            Plans start at €19/month for 7 ads.
+            Plans start at {formatEuro(plans[0].priceCents)}/month for {plans[0].adsPerMonth} ads.
           </p>
 
           <div className="spec-row">
@@ -149,9 +124,9 @@ function Hero() {
           <div
             className="preview-screen"
             role="img"
-            aria-label="Illustration of a cinematic video frame, not a generated ad"
+            aria-label="Illustration of a cinematic video frame"
           >
-            <div className="screen-label">ADSPARK · CONCEPT FRAME</div>
+            <div className="screen-label">ADSPARK · 16:9</div>
             <div className="orb orb-one" />
             <div className="orb orb-two" />
             <div className="preview-product">
@@ -166,9 +141,6 @@ function Hero() {
             <div><span className="story-color color-two" /><strong>Product moment</strong><small>3–7 sec</small></div>
             <div><span className="story-color color-three" /><strong>Call to action</strong><small>7–10 sec</small></div>
           </div>
-          <p className="preview-caption">
-            Concept illustration only — no video has been generated.
-          </p>
         </div>
       </div>
     </section>
@@ -185,12 +157,12 @@ function Features() {
     {
       icon: "◷",
       title: "Built around 10 seconds",
-      text: "Shape a short ad around a hook, a product moment, and a call to action.",
+      text: "Every ad is shaped around a hook, a product moment, and a call to action.",
     },
     {
       icon: "▣",
-      title: "1080p export",
-      text: "Get a 1080p video export, ready to review before you use it.",
+      title: "Your assets, your story",
+      text: "Upload your logo, product shots and brand files so the ad looks like you.",
     },
   ];
 
@@ -201,8 +173,8 @@ function Features() {
           <p className="kicker">Made for your next campaign</p>
           <h2>A short ad with a clear point of view.</h2>
           <p>
-            Start with your product and the story you want to tell. Choose a
-            style, then review your brief.
+            Start with your product and the story you want to tell. Add your
+            images and files, choose a style, and we take it from there.
           </p>
         </div>
 
@@ -223,8 +195,8 @@ function Features() {
 function HowItWorks() {
   const steps = [
     ["01", "Describe your business", "Tell us what your product is and who you want to reach."],
-    ["02", "Choose a visual style", "Pick a mood that suits your brand and the story you want to tell."],
-    ["03", "Review your ad brief", "The planned format is a 10-second video exported in 1080p."],
+    ["02", "Add images and files", "Upload your logo, product photos and any brand material you want in the ad."],
+    ["03", "Choose a style and submit", "Pick a mood that suits your brand. Your ad is made as a 10-second, 1080p video."],
   ];
 
   return (
@@ -232,11 +204,8 @@ function HowItWorks() {
       <div className="wrap">
         <div className="section-heading">
           <p className="kicker">How it works</p>
-          <h2>From a short brief to a clear idea.</h2>
-          <p>
-            No editing software is needed to try the demo brief. Video generation
-            is not connected yet.
-          </p>
+          <h2>From a short brief to a finished ad.</h2>
+          <p>No editing software needed. Three steps and your brief is in.</p>
         </div>
 
         <div className="steps-grid">
@@ -249,13 +218,54 @@ function HowItWorks() {
           ))}
         </div>
 
-        <a className="text-link" href="#demo">Try the demo form <span aria-hidden="true">→</span></a>
+        <a className="text-link" href="#create">Start your ad <span aria-hidden="true">→</span></a>
       </div>
     </section>
   );
 }
 
 function Pricing() {
+  const [loadingPlan, setLoadingPlan] = useState(null);
+  const [error, setError] = useState("");
+  const [checkoutStatus, setCheckoutStatus] = useState(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("checkout");
+    if (status === "success" || status === "cancelled") {
+      const plan = plans.find((p) => p.id === params.get("plan"));
+      setCheckoutStatus({ status, plan });
+      window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    }
+
+    // Re-enable the buttons if the visitor comes back from Stripe with the browser back button.
+    function resetLoading(event) {
+      if (event.persisted) setLoadingPlan(null);
+    }
+    window.addEventListener("pageshow", resetLoading);
+    return () => window.removeEventListener("pageshow", resetLoading);
+  }, []);
+
+  async function subscribe(plan) {
+    setError("");
+    setLoadingPlan(plan.id);
+    try {
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: plan.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || "Could not start checkout. Please try again.");
+      }
+      window.location.href = data.url;
+    } catch (err) {
+      setError(err.message || "Could not start checkout. Please try again.");
+      setLoadingPlan(null);
+    }
+  }
+
   return (
     <section className="section" id="pricing">
       <div className="wrap">
@@ -268,162 +278,432 @@ function Pricing() {
           </p>
         </div>
 
+        {checkoutStatus && (
+          <div
+            className={`checkout-banner ${checkoutStatus.status === "success" ? "checkout-banner-success" : ""}`}
+            role="status"
+          >
+            {checkoutStatus.status === "success" ? (
+              <>
+                <strong>Thank you, your subscription is active.</strong>
+                <span>
+                  {checkoutStatus.plan
+                    ? `You're on the ${checkoutStatus.plan.name} plan with ${checkoutStatus.plan.adsPerMonth} ads per month. `
+                    : ""}
+                  A receipt is on its way to your email.
+                </span>
+              </>
+            ) : (
+              <>
+                <strong>Checkout was cancelled.</strong>
+                <span>You have not been charged. Pick a plan whenever you're ready.</span>
+              </>
+            )}
+            <button type="button" aria-label="Dismiss" onClick={() => setCheckoutStatus(null)}>×</button>
+          </div>
+        )}
+
         <div className="pricing-grid">
           {plans.map((plan) => (
             <article
               className={`price-card ${plan.recommended ? "price-card-featured" : ""}`}
-              key={plan.name}
+              key={plan.id}
             >
               {plan.recommended && <span className="recommend-badge">Recommended</span>}
               <h3>{plan.name}</h3>
               <p className="plan-description">{plan.description}</p>
               <p className="price">
-                {plan.price}<span> / month</span>
+                {formatEuro(plan.priceCents)}<span> / month</span>
               </p>
               <div className="plan-allowance">
-                <strong>{plan.ads} per month</strong>
-                <span>{plan.perAd}</span>
+                <strong>{plan.adsPerMonth} ads per month</strong>
+                <span>{perAdLabel(plan)}</span>
               </div>
               <ul className="plan-list">
                 <li>10-second video ads</li>
                 <li>1080p export</li>
                 <li>Monthly ad allowance</li>
               </ul>
-              <a className={`button ${plan.recommended ? "button-white" : "button-dark"} button-full`} href="#demo">
-                Try the demo
-              </a>
+              <button
+                type="button"
+                className={`button ${plan.recommended ? "button-primary" : "button-ghost"} button-full`}
+                onClick={() => subscribe(plan)}
+                disabled={loadingPlan !== null}
+              >
+                {loadingPlan === plan.id ? "Opening checkout…" : `Subscribe to ${plan.name}`}
+              </button>
             </article>
           ))}
         </div>
 
+        {error && (
+          <p className="checkout-error" role="alert">{error}</p>
+        )}
+
         <p className="pricing-note">
-          Plans renew monthly until cancelled. Billing and cancellation are not
-          connected in this demo.
+          Plans renew monthly until cancelled. Payments are processed
+          securely by Stripe.
         </p>
       </div>
     </section>
   );
 }
 
-function Demo() {
-  const [form, setForm] = useState({
-    name: "",
-    description: "",
-    audience: "",
-    style: "Premium and elegant",
+
+const EMPTY_FORM = {
+  name: "",
+  email: "",
+  description: "",
+  audience: "",
+  style: STYLES[0],
+};
+
+let nextFileKey = 1;
+
+async function postJSON(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
   });
-  const [brief, setBrief] = useState(null);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+  return data;
+}
 
-  function updateForm(event) {
-    setForm((current) => ({
-      ...current,
-      [event.target.name]: event.target.value,
-    }));
-  }
+async function uploadFile(briefId, file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`/api/briefs/${briefId}/files`, { method: "POST", body: formData });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Could not upload ${file.name}.`);
+  return data;
+}
 
-  function submitForm(event) {
+function FileDropzone({ files, onAdd, onRemove, disabled }) {
+  const inputRef = useRef(null);
+  const [dragging, setDragging] = useState(false);
+
+  function handleDrop(event) {
     event.preventDefault();
-    setBrief({ ...form });
-  }
-
-  function resetForm() {
-    setForm({
-      name: "",
-      description: "",
-      audience: "",
-      style: "Premium and elegant",
-    });
-    setBrief(null);
+    setDragging(false);
+    if (!disabled) onAdd(event.dataTransfer.files);
   }
 
   return (
-    <section className="section section-tint" id="demo">
+    <div className="upload-field">
+      <span className="field-label">
+        Images and files <small>Optional · up to {MAX_FILES} files, 5 MB each</small>
+      </span>
+      <div
+        className={`dropzone ${dragging ? "dropzone-active" : ""} ${disabled ? "dropzone-disabled" : ""}`}
+        onDragOver={(event) => {
+          event.preventDefault();
+          if (!disabled) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+      >
+        <span className="dropzone-icon" aria-hidden="true">⇪</span>
+        <strong>Drag and drop your logo, product photos or brand files</strong>
+        <span>Images, PDFs, documents, presentations, short clips or ZIP files</span>
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          onClick={() => inputRef.current?.click()}
+          disabled={disabled}
+        >
+          Choose files
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          hidden
+          accept={`image/*,${ACCEPTED_EXTENSIONS.join(",")}`}
+          onChange={(event) => {
+            onAdd(event.target.files);
+            event.target.value = "";
+          }}
+        />
+      </div>
+
+      {files.length > 0 && (
+        <ul className="file-list">
+          {files.map((item) => (
+            <li key={item.key} className={`file-item file-${item.status}`}>
+              {item.previewUrl ? (
+                <img src={item.previewUrl} alt="" className="file-thumb" />
+              ) : (
+                <span className="file-thumb file-thumb-icon" aria-hidden="true">
+                  {item.file.name.split(".").pop().slice(0, 4).toUpperCase()}
+                </span>
+              )}
+              <span className="file-meta">
+                <strong>{item.file.name}</strong>
+                <small>
+                  {formatBytes(item.file.size)}
+                  {item.status === "uploading" && " · Uploading…"}
+                  {item.status === "done" && " · Uploaded"}
+                  {item.status === "error" && " · Upload failed"}
+                </small>
+              </span>
+              <button
+                type="button"
+                className="file-remove"
+                aria-label={`Remove ${item.file.name}`}
+                onClick={() => onRemove(item.key)}
+                disabled={disabled}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function CreateAd() {
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [files, setFiles] = useState([]);
+  const [fileNotice, setFileNotice] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [submitted, setSubmitted] = useState(null);
+  const filesRef = useRef(files);
+  filesRef.current = files;
+
+  // Free image previews when the component goes away.
+  useEffect(() => () => filesRef.current.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl)), []);
+
+  function updateForm(event) {
+    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+  }
+
+  function addFiles(fileList) {
+    const incoming = Array.from(fileList || []);
+    const rejected = [];
+    const accepted = [];
+    const slots = MAX_FILES - files.length;
+
+    for (const file of incoming) {
+      if (!isAcceptedFile(file.name)) {
+        rejected.push(`${file.name} is not a supported file type`);
+      } else if (file.size > MAX_FILE_BYTES) {
+        rejected.push(`${file.name} is larger than 5 MB`);
+      } else if (accepted.length >= slots) {
+        rejected.push(`${file.name} was not added (limit of ${MAX_FILES} files)`);
+      } else {
+        accepted.push({
+          key: nextFileKey++,
+          file,
+          status: "pending",
+          previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
+        });
+      }
+    }
+
+    setFiles((current) => [...current, ...accepted]);
+    setFileNotice(rejected.join(". "));
+  }
+
+  function removeFile(key) {
+    setFiles((current) => {
+      const target = current.find((f) => f.key === key);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return current.filter((f) => f.key !== key);
+    });
+  }
+
+  function setFileStatus(key, status) {
+    setFiles((current) => current.map((f) => (f.key === key ? { ...f, status } : f)));
+  }
+
+  async function submitForm(event) {
+    event.preventDefault();
+    setError("");
+    setSubmitting(true);
+    setFiles((current) => current.map((f) => ({ ...f, status: "pending" })));
+
+    try {
+      const { id } = await postJSON("/api/briefs", form);
+
+      for (const item of files) {
+        setFileStatus(item.key, "uploading");
+        try {
+          await uploadFile(id, item.file);
+          setFileStatus(item.key, "done");
+        } catch (uploadError) {
+          setFileStatus(item.key, "error");
+          throw uploadError;
+        }
+      }
+
+      const result = await postJSON(`/api/briefs/${id}/submit`);
+      setSubmitted({ ...form, files: result.files });
+    } catch (err) {
+      setError(err.message || "Something went wrong. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function startOver() {
+    files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+    setForm(EMPTY_FORM);
+    setFiles([]);
+    setFileNotice("");
+    setError("");
+    setSubmitted(null);
+  }
+
+  const images = files.filter((f) => f.previewUrl);
+
+  return (
+    <section className="section section-tint" id="create">
       <div className="wrap">
         <div className="section-heading">
-          <p className="kicker">Demo form</p>
-          <h2>Try writing an ad brief.</h2>
+          <p className="kicker">Create an ad</p>
+          <h2>Tell us about your ad.</h2>
           <p>
-            This form only previews your brief in this browser. It does not
-            create a video or send or save your information.
+            Describe your product, add your images and files, and pick a look.
+            Everything you upload is attached to your ad.
           </p>
         </div>
 
-        <div className="demo-grid">
-          <form className="demo-form" onSubmit={submitForm}>
-            <label>
-              Business or product name
-              <input
-                name="name"
-                value={form.name}
-                onChange={updateForm}
-                placeholder="e.g. Northside Coffee Roasters"
-                required
-              />
-            </label>
-
-            <label>
-              Short description
-              <textarea
-                name="description"
-                value={form.description}
-                onChange={updateForm}
-                placeholder="What do you offer?"
-                rows="4"
-                required
-              />
-            </label>
-
-            <label>
-              Target audience
-              <input
-                name="audience"
-                value={form.audience}
-                onChange={updateForm}
-                placeholder="Who is this ad for?"
-                required
-              />
-            </label>
-
-            <label>
-              Visual style
-              <select name="style" value={form.style} onChange={updateForm}>
-                <option>Premium and elegant</option>
-                <option>Bold and energetic</option>
-                <option>Warm and friendly</option>
-                <option>Playful and colorful</option>
-                <option>Minimal and modern</option>
-              </select>
-            </label>
-
-            <div className="form-actions">
-              <button className="button button-dark" type="submit">Preview my brief</button>
-              <button className="button button-light" type="button" onClick={resetForm}>Reset</button>
-            </div>
-          </form>
-
-          <aside className="brief-panel" aria-live="polite">
-            <div className="empty-video">
-              <span className="empty-video-icon" aria-hidden="true">▶</span>
-              <strong>No video generated</strong>
-              <span>This is a demo preview.</span>
-            </div>
-
-            {brief ? (
-              <div className="brief-content">
-                <h3>Your brief <span>(demo only)</span></h3>
-                <p><strong>Name</strong>{brief.name}</p>
-                <p><strong>Description</strong>{brief.description}</p>
-                <p><strong>Audience</strong>{brief.audience}</p>
-                <p><strong>Visual style</strong>{brief.style}</p>
-                <p><strong>Planned format</strong>10 seconds · 1080p</p>
-              </div>
-            ) : (
-              <p className="brief-hint">
-                Fill out the form to see your brief here. No video is created.
-              </p>
+        {submitted ? (
+          <div className="submitted-card" role="status">
+            <span className="submitted-icon" aria-hidden="true">✓</span>
+            <h3>Your ad brief is in.</h3>
+            <p>
+              We saved your brief for <strong>{submitted.name}</strong>
+              {submitted.files.length > 0
+                ? ` along with ${submitted.files.length} ${submitted.files.length === 1 ? "file" : "files"}`
+                : ""}
+              . We'll reach you at <strong>{submitted.email}</strong> about your ad.
+            </p>
+            {submitted.files.length > 0 && (
+              <ul className="submitted-files">
+                {submitted.files.map((f, index) => (
+                  <li key={`${f.name}-${index}`}>{f.name} <span>{formatBytes(f.size)}</span></li>
+                ))}
+              </ul>
             )}
-          </aside>
-        </div>
+            <button className="button button-ghost" type="button" onClick={startOver}>
+              Create another ad
+            </button>
+          </div>
+        ) : (
+          <div className="create-grid">
+            <form className="create-form" onSubmit={submitForm}>
+              <fieldset disabled={submitting}>
+                <div className="field-row">
+                  <label>
+                    Business or product name
+                    <input
+                      name="name"
+                      value={form.name}
+                      onChange={updateForm}
+                      placeholder="e.g. Northside Coffee Roasters"
+                      maxLength={120}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    Email
+                    <input
+                      name="email"
+                      type="email"
+                      value={form.email}
+                      onChange={updateForm}
+                      placeholder="you@company.com"
+                      autoComplete="email"
+                      required
+                    />
+                  </label>
+                </div>
+
+                <label>
+                  Short description
+                  <textarea
+                    name="description"
+                    value={form.description}
+                    onChange={updateForm}
+                    placeholder="What do you offer, and what should the ad say?"
+                    rows="4"
+                    maxLength={2000}
+                    required
+                  />
+                </label>
+
+                <label>
+                  Target audience
+                  <input
+                    name="audience"
+                    value={form.audience}
+                    onChange={updateForm}
+                    placeholder="Who is this ad for?"
+                    maxLength={300}
+                    required
+                  />
+                </label>
+
+                <label>
+                  Visual style
+                  <select name="style" value={form.style} onChange={updateForm}>
+                    {STYLES.map((style) => (
+                      <option key={style}>{style}</option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+
+              <FileDropzone files={files} onAdd={addFiles} onRemove={removeFile} disabled={submitting} />
+              {fileNotice && <p className="form-notice" role="alert">{fileNotice}.</p>}
+              {error && <p className="form-error" role="alert">{error}</p>}
+
+              <div className="form-actions">
+                <button className="button button-primary" type="submit" disabled={submitting}>
+                  {submitting ? "Sending your brief…" : "Create my ad"}
+                </button>
+              </div>
+            </form>
+
+            <aside className="brief-panel" aria-label="Your ad at a glance">
+              <div className="brief-screen">
+                {images[0] ? (
+                  <img src={images[0].previewUrl} alt="" className="brief-cover" />
+                ) : (
+                  <span className="brief-screen-icon" aria-hidden="true">▶</span>
+                )}
+                <div className="brief-screen-text">
+                  <small>{form.style}</small>
+                  <strong>{form.name || "Your product"}</strong>
+                </div>
+                <span className="duration">0:10 · 1080p</span>
+              </div>
+
+              {images.length > 1 && (
+                <div className="brief-thumbs">
+                  {images.slice(1, 5).map((img) => (
+                    <img key={img.key} src={img.previewUrl} alt="" />
+                  ))}
+                </div>
+              )}
+
+              <div className="brief-content">
+                <h3>Your ad at a glance</h3>
+                <p><strong>Audience</strong>{form.audience || "—"}</p>
+                <p><strong>Description</strong>{form.description || "—"}</p>
+                <p><strong>Files attached</strong>{files.length ? `${files.length} of ${MAX_FILES}` : "None yet"}</p>
+                <p><strong>Format</strong>10 seconds · 1080p</p>
+              </div>
+            </aside>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -456,10 +736,8 @@ function CallToAction() {
       <div className="cta-card">
         <p className="kicker kicker-light">Your next idea starts here</p>
         <h2>Give your product its close-up.</h2>
-        <p>
-          Try the demo brief and explore the idea for a cinematic 10-second ad.
-        </p>
-        <a className="button button-white" href="#demo">Try the demo</a>
+        <p>Share your brief and files, and get a cinematic 10-second ad.</p>
+        <a className="button button-white" href="#create">Create an ad</a>
       </div>
     </section>
   );
@@ -473,7 +751,7 @@ function Footer() {
           <span className="brand-mark" aria-hidden="true">A</span>
           AdSpark
         </a>
-        <p>Cinematic 10-second ad concepts, exported in 1080p.</p>
+        <p>Cinematic 10-second ads, exported in 1080p.</p>
         <span>© {new Date().getFullYear()} AdSpark</span>
       </div>
     </footer>
@@ -489,7 +767,7 @@ export default function App() {
         <Features />
         <HowItWorks />
         <Pricing />
-        <Demo />
+        <CreateAd />
         <FAQ />
         <CallToAction />
       </main>
