@@ -1,0 +1,218 @@
+import { plans } from "../../../shared/plans.js";
+import { requireUser } from "./auth.mjs";
+import { sql } from "./db.mjs";
+import { json } from "./http.mjs";
+import { stripe, StripeError } from "./stripe.mjs";
+
+// Stripe Managed Payments requires a product tax code on every line item.
+// txcd_10103001 = Software as a service (SaaS), business use.
+const TAX_CODE = "txcd_10103001";
+const ACTIVE_STATUSES = ["active", "trialing"];
+const RESYNC_AFTER_MS = 10 * 60 * 1000;
+const SESSION_ID_RE = /^cs_(test|live)_[A-Za-z0-9]+$/;
+
+// Remembers "no subscription found in Stripe" briefly so free accounts don't
+// trigger a Stripe search on every page load.
+const recentlyNotFound = new Map();
+
+function toDate(seconds) {
+  return typeof seconds === "number" ? new Date(seconds * 1000) : null;
+}
+
+function periodOf(sub) {
+  const item = sub.items?.data?.[0];
+  return {
+    start: toDate(sub.current_period_start ?? item?.current_period_start),
+    end: toDate(sub.current_period_end ?? item?.current_period_end),
+  };
+}
+
+async function saveSubscription(userId, sub) {
+  const plan = plans.find((p) => p.id === sub.metadata?.plan);
+  if (!plan) return null;
+  const { start, end } = periodOf(sub);
+  const customer = typeof sub.customer === "string" ? sub.customer : sub.customer?.id ?? null;
+
+  const [row] = await sql`
+    INSERT INTO subscriptions (stripe_subscription_id, user_id, stripe_customer_id, plan, status, current_period_start, current_period_end, synced_at)
+    VALUES (${sub.id}, ${userId}, ${customer}, ${plan.id}, ${sub.status}, ${start}, ${end}, NOW())
+    ON CONFLICT (stripe_subscription_id) DO UPDATE SET
+      status = EXCLUDED.status,
+      plan = EXCLUDED.plan,
+      current_period_start = EXCLUDED.current_period_start,
+      current_period_end = EXCLUDED.current_period_end,
+      synced_at = NOW()
+    WHERE subscriptions.user_id = EXCLUDED.user_id
+    RETURNING *
+  `;
+  return row ?? null;
+}
+
+async function refreshIfStale(row) {
+  const stale =
+    Date.now() - new Date(row.synced_at).getTime() > RESYNC_AFTER_MS ||
+    (row.current_period_end && new Date(row.current_period_end).getTime() < Date.now());
+  if (!stale) return row;
+  try {
+    const sub = await stripe(`/subscriptions/${row.stripe_subscription_id}`);
+    return (await saveSubscription(row.user_id, sub)) ?? row;
+  } catch (error) {
+    console.error("Could not refresh subscription:", error.message);
+    return row;
+  }
+}
+
+// Finds subscriptions paid for in Stripe that were never confirmed on the
+// site, for example when the customer closed the tab right after paying.
+async function findInStripe(userId) {
+  const last = recentlyNotFound.get(userId);
+  if (last && Date.now() - last < 2 * 60 * 1000) return [];
+  try {
+    const result = await stripe("/subscriptions/search", {
+      params: { query: `metadata['user_id']:'${userId.replace(/[^A-Za-z0-9-]/g, "")}'`, limit: "5" },
+    });
+    const saved = [];
+    for (const sub of result.data ?? []) {
+      const row = await saveSubscription(userId, sub);
+      if (row) saved.push(row);
+    }
+    if (saved.length === 0) recentlyNotFound.set(userId, Date.now());
+    return saved;
+  } catch (error) {
+    console.error("Could not search Stripe subscriptions:", error.message);
+    return [];
+  }
+}
+
+export async function getActiveSubscription(userId) {
+  let rows = await sql`SELECT * FROM subscriptions WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 5`;
+  if (rows.length === 0) rows = await findInStripe(userId);
+
+  for (const row of rows) {
+    const current = await refreshIfStale(row);
+    if (ACTIVE_STATUSES.includes(current.status)) {
+      const plan = plans.find((p) => p.id === current.plan);
+      if (plan) return { ...current, planDetails: plan };
+    }
+  }
+  return null;
+}
+
+// Ads that count against this billing period. Failed videos don't count.
+export async function countUsedAds(runner, userId, periodStart) {
+  const since = periodStart ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  if (runner) {
+    const { rows } = await runner.query(
+      "SELECT COUNT(*)::int AS count FROM ad_videos WHERE user_id = $1 AND created_at >= $2 AND status <> 'failed'",
+      [userId, since],
+    );
+    return rows[0].count;
+  }
+  const [{ count }] = await sql`
+    SELECT COUNT(*)::int AS count FROM ad_videos
+    WHERE user_id = ${userId} AND created_at >= ${since} AND status <> 'failed'
+  `;
+  return count;
+}
+
+function describeSubscription(sub, used) {
+  if (!sub) return { subscription: null, usage: null };
+  const limit = sub.planDetails.adsPerMonth;
+  return {
+    subscription: {
+      plan: sub.planDetails.id,
+      planName: sub.planDetails.name,
+      status: sub.status,
+      renewsAt: sub.current_period_end,
+    },
+    usage: { used, limit, remaining: Math.max(0, limit - used) },
+  };
+}
+
+export async function getAccount() {
+  const { user, response } = await requireUser();
+  if (response) return response;
+
+  const sub = await getActiveSubscription(user.id);
+  const used = sub ? await countUsedAds(null, user.id, sub.current_period_start) : 0;
+  return json({
+    user: { id: user.id, email: user.email, name: user.name ?? null },
+    ...describeSubscription(sub, used),
+  });
+}
+
+export async function createCheckoutSession(req) {
+  const { user, response } = await requireUser();
+  if (response) return response;
+
+  const body = await req.json().catch(() => null);
+  const plan = plans.find((p) => p.id === body?.plan);
+  if (!plan) return json({ error: "Unknown plan." }, 400);
+
+  const existing = await getActiveSubscription(user.id);
+  if (existing) {
+    return json({ error: `You already have the ${existing.planDetails.name} plan.` }, 409);
+  }
+
+  const origin = new URL(req.url).origin;
+  try {
+    const session = await stripe("/checkout/sessions", {
+      method: "POST",
+      params: {
+        mode: "subscription",
+        client_reference_id: user.id,
+        customer_email: user.email,
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": "eur",
+        "line_items[0][price_data][unit_amount]": String(plan.priceCents),
+        "line_items[0][price_data][recurring][interval]": "month",
+        "line_items[0][price_data][product_data][name]": `AdSpark ${plan.name}`,
+        "line_items[0][price_data][product_data][description]": `${plan.adsPerMonth} cinematic 10-second ads per month, exported in 1080p.`,
+        "line_items[0][price_data][product_data][tax_code]": TAX_CODE,
+        "metadata[plan]": plan.id,
+        "metadata[user_id]": user.id,
+        "subscription_data[metadata][plan]": plan.id,
+        "subscription_data[metadata][user_id]": user.id,
+        "subscription_data[metadata][ads_per_month]": String(plan.adsPerMonth),
+        success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}#create`,
+        cancel_url: `${origin}/?checkout=cancelled#pricing`,
+      },
+    });
+    if (!session.url) throw new StripeError("Checkout session has no URL.");
+    return json({ url: session.url });
+  } catch (error) {
+    if (error instanceof StripeError) {
+      return json({ error: "Could not start checkout. Please try again." }, 502);
+    }
+    throw error;
+  }
+}
+
+// Called when the customer returns from Stripe, so the plan is active right away.
+export async function confirmCheckout(req) {
+  const { user, response } = await requireUser();
+  if (response) return response;
+
+  const body = await req.json().catch(() => null);
+  const sessionId = typeof body?.sessionId === "string" ? body.sessionId : "";
+  if (!SESSION_ID_RE.test(sessionId)) return json({ error: "Invalid checkout session." }, 400);
+
+  let session;
+  try {
+    session = await stripe(`/checkout/sessions/${sessionId}`, { params: { "expand[]": "subscription" } });
+  } catch (error) {
+    if (error instanceof StripeError) return json({ error: "Could not confirm your payment yet." }, 502);
+    throw error;
+  }
+
+  if (session.client_reference_id !== user.id) {
+    return json({ error: "This checkout belongs to a different account." }, 403);
+  }
+  if (session.status !== "complete" || !session.subscription || typeof session.subscription === "string") {
+    return json({ error: "Your payment hasn't completed yet." }, 409);
+  }
+
+  recentlyNotFound.delete(user.id);
+  await saveSubscription(user.id, session.subscription);
+  return getAccount();
+}
