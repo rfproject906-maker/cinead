@@ -105,7 +105,7 @@ function AccountMenu({ onNavigate }) {
               <span>
                 {sub.complimentary ? `${sub.planName} plan (free dev plan)` : `${sub.planName} plan`} · {account.usage.used} of{" "}
                 {account.usage.limit} ads used
-                {sub.renewsAt && ` · ${sub.complimentary ? "resets" : "renews"} ${shortDate(sub.renewsAt)}`}
+                {sub.renewsAt && ` · renews ${shortDate(sub.renewsAt)}`}
                 {sub.endsAt && ` · ends ${shortDate(sub.endsAt)}`}
               </span>
             ) : (
