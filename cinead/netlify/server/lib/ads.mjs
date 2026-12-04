@@ -177,7 +177,7 @@ export async function generateAd(req, context, briefId) {
   const brief = await findDraft(briefId, user.id);
   if (!brief) return json({ error: "This brief was not found or has already been used." }, 404);
 
-  const sub = await getActiveSubscription(user.id);
+  const sub = await getActiveSubscription(user);
   if (!sub) return json({ error: "Choose a plan to start creating ads.", code: "no_plan" }, 402);
 
   const startFrame = await startFrameDataUri(brief.id, context);

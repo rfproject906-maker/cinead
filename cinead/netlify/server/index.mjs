@@ -1,4 +1,11 @@
-import { confirmCheckout, createCheckoutSession, getAccount } from "./lib/billing.mjs";
+import {
+  cancelSubscription,
+  confirmCheckout,
+  createCheckoutSession,
+  getAccount,
+  resumeSubscription,
+} from "./lib/billing.mjs";
+import { checkPromoCode, createPromoCode, listPromoCodes, updatePromoCode } from "./lib/promos.mjs";
 import { createBrief, uploadBriefFile } from "./lib/briefs.mjs";
 import { generateAd, getAd, listAds, streamVideo } from "./lib/ads.mjs";
 import { json } from "./lib/http.mjs";
@@ -7,6 +14,12 @@ const routes = [
   { method: "GET", pattern: /^\/api\/account$/, handle: () => getAccount() },
   { method: "POST", pattern: /^\/api\/checkout$/, handle: (req) => createCheckoutSession(req) },
   { method: "POST", pattern: /^\/api\/checkout\/confirm$/, handle: (req) => confirmCheckout(req) },
+  { method: "POST", pattern: /^\/api\/subscription\/cancel$/, handle: () => cancelSubscription() },
+  { method: "POST", pattern: /^\/api\/subscription\/resume$/, handle: () => resumeSubscription() },
+  { method: "POST", pattern: /^\/api\/promo-codes\/check$/, handle: (req) => checkPromoCode(req) },
+  { method: "GET", pattern: /^\/api\/promo-codes$/, handle: () => listPromoCodes() },
+  { method: "POST", pattern: /^\/api\/promo-codes$/, handle: (req) => createPromoCode(req) },
+  { method: "PATCH", pattern: /^\/api\/promo-codes\/(?!check$)([^/]+)$/, handle: (req, ctx, [code]) => updatePromoCode(req, code) },
   { method: "POST", pattern: /^\/api\/briefs$/, handle: (req) => createBrief(req) },
   { method: "POST", pattern: /^\/api\/briefs\/([^/]+)\/files$/, handle: (req, ctx, [id]) => uploadBriefFile(req, ctx, id) },
   { method: "POST", pattern: /^\/api\/briefs\/([^/]+)\/generate$/, handle: (req, ctx, [id]) => generateAd(req, ctx, id) },

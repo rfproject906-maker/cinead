@@ -4,6 +4,7 @@ import { MAX_FILES, MAX_FILE_BYTES, ACCEPTED_EXTENSIONS, isAcceptedFile, formatB
 import { ASPECT_RATIOS, START_FRAME_TYPES, STYLES } from "../shared/ads.js";
 import { AccountProvider, api, useAccount } from "./account.jsx";
 import { AdVideo, DownloadButton, MyAds, useLiveAd } from "./ads.jsx";
+import { CancelPlanModal, DevPromoCodes, PlanPrice, PromoCodeField } from "./promos.jsx";
 
 const questions = [
   {
@@ -26,13 +27,17 @@ const questions = [
   },
   {
     question: "Can I cancel my plan?",
-    answer: "Yes. Plans renew monthly until cancelled, and cancelling stops future renewals.",
+    answer:
+      "Yes, anytime. Open your account menu and choose Cancel plan. You won't be charged again, and you keep your plan and remaining ads until the end of the billing period.",
   },
 ];
 
 function AccountMenu({ onNavigate }) {
-  const { user, account, ready, openAuth, signOut } = useAccount();
+  const { user, account, ready, openAuth, signOut, refreshAccount } = useAccount();
   const [open, setOpen] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planError, setPlanError] = useState("");
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -59,6 +64,21 @@ function AccountMenu({ onNavigate }) {
     );
   }
 
+  async function resumePlan() {
+    setPlanBusy(true);
+    setPlanError("");
+    try {
+      await api("/api/subscription/resume", { method: "POST" });
+      await refreshAccount();
+    } catch (err) {
+      setPlanError(err.message);
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
+  const sub = account?.subscription;
+  const shortDate = (value) => new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   const label = user.name || user.email;
   return (
     <div className="account-menu" ref={menuRef}>
@@ -77,37 +97,57 @@ function AccountMenu({ onNavigate }) {
       {open && (
         <div className="account-dropdown">
           <p>
-            <strong>{user.email}</strong>
-            {account?.subscription ? (
+            <strong>
+              {user.email}
+              {account?.user?.isDev && <span className="dev-badge">Dev</span>}
+            </strong>
+            {sub ? (
               <span>
-                {account.subscription.planName} plan · {account.usage.used} of {account.usage.limit} ads used
-                {account.subscription.renewsAt &&
-                  ` · renews ${new Date(account.subscription.renewsAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`}
+                {sub.complimentary ? `${sub.planName} plan (free dev plan)` : `${sub.planName} plan`} · {account.usage.used} of{" "}
+                {account.usage.limit} ads used
+                {sub.renewsAt && ` · ${sub.complimentary ? "resets" : "renews"} ${shortDate(sub.renewsAt)}`}
+                {sub.endsAt && ` · ends ${shortDate(sub.endsAt)}`}
               </span>
             ) : (
               <span>You don't have a plan yet.</span>
             )}
           </p>
           <a href="#my-ads" onClick={() => { setOpen(false); onNavigate?.(); }}>My ads</a>
-          {!account?.subscription && (
+          {account?.user?.isDev && (
+            <a href="#promo-codes" onClick={() => { setOpen(false); onNavigate?.(); }}>Promo codes</a>
+          )}
+          {!sub && (
             <a href="#pricing" onClick={() => { setOpen(false); onNavigate?.(); }}>Choose a plan</a>
           )}
+          {sub && !sub.complimentary && !sub.cancelAtPeriodEnd && (
+            <button type="button" className="dropdown-danger" onClick={() => { setOpen(false); setConfirmCancel(true); }}>
+              Cancel plan
+            </button>
+          )}
+          {sub?.cancelAtPeriodEnd && (
+            <button type="button" onClick={resumePlan} disabled={planBusy}>
+              {planBusy ? "Resuming…" : "Resume plan"}
+            </button>
+          )}
+          {planError && <span className="form-error dropdown-error" role="alert">{planError}</span>}
           <button type="button" onClick={() => { setOpen(false); onNavigate?.(); signOut(); }}>Log out</button>
         </div>
       )}
+      {confirmCancel && <CancelPlanModal onClose={() => setConfirmCancel(false)} />}
     </div>
   );
 }
 
 function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const { user } = useAccount();
+  const { user, account } = useAccount();
 
   const links = [
     ["#how-it-works", "How it works"],
     ["#pricing", "Pricing"],
     ["#create", "Create"],
     ...(user ? [["#my-ads", "My ads"]] : []),
+    ...(account?.user?.isDev ? [["#promo-codes", "Promo codes"]] : []),
     ["#faq", "FAQ"],
   ];
 
@@ -299,6 +339,9 @@ function Pricing() {
   const [loadingPlan, setLoadingPlan] = useState(null);
   const [error, setError] = useState("");
   const [checkoutStatus, setCheckoutStatus] = useState(null);
+  const [promo, setPromo] = useState(null);
+  const promoRef = useRef(null);
+  promoRef.current = promo;
   const confirmedRef = useRef(false);
 
   // Read the result of a Stripe checkout once, when the visitor comes back.
@@ -336,9 +379,12 @@ function Pricing() {
     setError("");
     setLoadingPlan(plan.id);
     try {
-      const data = await api("/api/checkout", { method: "POST", body: { plan: plan.id } });
+      // Read the code from a ref so it's still applied when checkout continues after logging in.
+      const promoCode = promoRef.current?.code;
+      const data = await api("/api/checkout", { method: "POST", body: { plan: plan.id, ...(promoCode ? { promoCode } : {}) } });
       window.location.href = data.url;
     } catch (err) {
+      if (err.code === "invalid_promo") setPromo(null);
       setError(err.message || "Could not start checkout. Please try again.");
       setLoadingPlan(null);
     }
@@ -357,6 +403,9 @@ function Pricing() {
 
   const currentPlan = account?.subscription?.plan;
   const activePlan = plans.find((p) => p.id === currentPlan);
+  // Dev accounts on the free plan can still buy a plan, to test checkout and promo codes.
+  const onFreeDevPlan = Boolean(account?.subscription?.complimentary);
+  const hasPaidPlan = Boolean(currentPlan) && !onFreeDevPlan;
 
   return (
     <section className="section" id="pricing">
@@ -402,24 +451,34 @@ function Pricing() {
           </div>
         )}
 
+        {!hasPaidPlan && (
+          <PromoCodeField
+            promo={promo}
+            disabled={loadingPlan !== null}
+            onApply={(next) => {
+              setPromo(next);
+              setError("");
+            }}
+          />
+        )}
+
         <div className="pricing-grid">
           {plans.map((plan) => {
-            const isCurrent = plan.id === currentPlan;
+            const isCurrent = plan.id === currentPlan && !onFreeDevPlan;
+            const isDevPlan = plan.id === currentPlan && onFreeDevPlan;
             return (
               <article
                 className={`price-card ${plan.recommended ? "price-card-featured" : ""} ${isCurrent ? "price-card-current" : ""}`}
                 key={plan.id}
               >
-                {isCurrent ? (
-                  <span className="recommend-badge badge-current">Your plan</span>
+                {isCurrent || isDevPlan ? (
+                  <span className="recommend-badge badge-current">{isDevPlan ? "Your free dev plan" : "Your plan"}</span>
                 ) : (
                   plan.recommended && <span className="recommend-badge">Recommended</span>
                 )}
                 <h3>{plan.name}</h3>
                 <p className="plan-description">{plan.description}</p>
-                <p className="price">
-                  {formatEuro(plan.priceCents)}<span> / month</span>
-                </p>
+                <PlanPrice plan={plan} promo={hasPaidPlan ? null : promo} />
                 <div className="plan-allowance">
                   <strong>{plan.adsPerMonth} ads per month</strong>
                   <span>{perAdLabel(plan)}</span>
@@ -436,7 +495,7 @@ function Pricing() {
                     type="button"
                     className={`button ${plan.recommended ? "button-primary" : "button-ghost"} button-full`}
                     onClick={() => subscribe(plan)}
-                    disabled={loadingPlan !== null || Boolean(currentPlan)}
+                    disabled={loadingPlan !== null || hasPaidPlan}
                   >
                     {loadingPlan === plan.id ? "Opening checkout…" : `Subscribe to ${plan.name}`}
                   </button>
@@ -451,9 +510,11 @@ function Pricing() {
         )}
 
         <p className="pricing-note">
-          {currentPlan
-            ? "You can have one plan at a time. Plans renew monthly until cancelled."
-            : "Plans renew monthly until cancelled. Payments are processed securely by Stripe."}
+          {account?.subscription?.cancelAtPeriodEnd
+            ? `Your plan is cancelled and ends on ${new Date(account.subscription.endsAt).toLocaleDateString(undefined, { day: "numeric", month: "long" })}. You can resume it from the account menu.`
+            : hasPaidPlan
+              ? "You can have one plan at a time. Plans renew monthly until cancelled. Cancel anytime from the account menu."
+              : "Plans renew monthly until cancelled, and you can cancel anytime. Payments are processed securely by Stripe."}
         </p>
       </div>
     </section>
@@ -599,7 +660,9 @@ function CreateGate() {
       <span className="gate-icon" aria-hidden="true">◷</span>
       <h3>You've used all {account.usage.limit} ads this month.</h3>
       <p>
-        Your {account.subscription.planName} allowance resets {renews ? `on ${renews}` : "when your plan renews"}.
+        {account.subscription.cancelAtPeriodEnd
+          ? "Your plan is cancelled, so it won't renew. Resume it from the account menu to keep creating ads next month."
+          : `Your ${account.subscription.planName} allowance resets ${renews ? `on ${renews}` : "when your plan renews"}.`}
         Your finished ads are still in My ads.
       </p>
       <div className="gate-actions">
@@ -973,6 +1036,7 @@ export default function App() {
         <Features />
         <HowItWorks />
         <Pricing />
+        <DevPromoCodes />
         <CreateAd onAdCreated={() => setLibraryVersion((n) => n + 1)} />
         <MyAds refreshKey={libraryVersion} />
         <FAQ />
