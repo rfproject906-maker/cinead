@@ -89,16 +89,52 @@ async function findInStripe(userId) {
   }
 }
 
-// Dev accounts get the top plan for free. Its allowance resets on the 1st of every month (UTC).
-function complimentarySubscription() {
+// Adds whole months in UTC. When the target month is shorter, the date lands on its last day
+// (31 January + 1 month = 28 or 29 February), the same way Stripe renews monthly plans.
+export function addMonths(date, months) {
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(date.getUTCDate(), lastDay));
+  target.setUTCHours(date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds(), date.getUTCMilliseconds());
+  return target;
+}
+
+// The monthly period that contains `now`, counted from `anchor`. Each period is computed from
+// the anchor itself, so a plan started on the 31st goes back to the 31st after a short month.
+export function monthlyPeriod(anchor, now = new Date()) {
+  let months = Math.max(0, (now.getUTCFullYear() - anchor.getUTCFullYear()) * 12 + now.getUTCMonth() - anchor.getUTCMonth());
+  while (months > 0 && addMonths(anchor, months) > now) months -= 1;
+  while (addMonths(anchor, months + 1) <= now) months += 1;
+  return { start: addMonths(anchor, months), end: addMonths(anchor, months + 1) };
+}
+
+// When this dev account's free plan started. The first time a dev account is seen, its plan starts now.
+async function devPlanStart(userId) {
+  const rows = await sql`
+    WITH inserted AS (
+      INSERT INTO dev_plans (user_id) VALUES (${userId})
+      ON CONFLICT (user_id) DO NOTHING
+      RETURNING started_at
+    )
+    SELECT started_at FROM inserted
+    UNION ALL
+    SELECT started_at FROM dev_plans WHERE user_id = ${userId}
+    LIMIT 1
+  `;
+  return new Date(rows[0].started_at);
+}
+
+// Dev accounts get the top plan for free. Like a paid plan, its allowance renews
+// every month on the day the plan started.
+async function complimentarySubscription(userId) {
   const best = plans.reduce((top, plan) => (plan.priceCents > top.priceCents ? plan : top));
-  const now = new Date();
+  const { start, end } = monthlyPeriod(await devPlanStart(userId));
   return {
     stripe_subscription_id: null,
     plan: best.id,
     status: "active",
-    current_period_start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
-    current_period_end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+    current_period_start: start,
+    current_period_end: end,
     cancel_at_period_end: false,
     complimentary: true,
     planDetails: best,
@@ -124,7 +160,7 @@ async function getPaidSubscription(userId) {
 export async function getActiveSubscription(user) {
   const paid = await getPaidSubscription(user.id);
   if (paid) return paid;
-  return isDev(user) ? complimentarySubscription() : null;
+  return isDev(user) ? complimentarySubscription(user.id) : null;
 }
 
 // Ads that count against this billing period. Failed videos don't count.

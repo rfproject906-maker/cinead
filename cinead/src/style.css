@@ -1570,3 +1570,16 @@ h3 {
 .promo-state-live{background:rgba(47,143,91,.25);color:#9ff0c2}
 @media (max-width:850px){.dev-grid{grid-template-columns:1fr}}
 @media (max-width:520px){.promo-list li{grid-template-columns:1fr}.promo-list li .button{grid-column:1;grid-row:auto;justify-self:start}}
+
+/* Account menu on phones: the button sits at the left of the open nav, so the
+   dropdown opens inside the menu, full width, instead of floating off-screen. */
+.account-dropdown{max-width:calc(100vw - 24px)}
+.account-dropdown p strong,.account-trigger-text strong{overflow-wrap:anywhere}
+.account-trigger-text{min-width:0}
+@media (max-width:680px){
+  .nav-links-open{max-height:calc(100dvh - 66px);overflow-y:auto;overscroll-behavior:contain}
+  .mobile-cta{display:block}
+  .mobile-cta .account-menu,.mobile-cta .account-trigger{width:100%}
+  .mobile-cta .account-trigger{border-radius:14px}
+  .mobile-cta .account-dropdown{position:static;width:100%;min-width:0;max-width:none;margin-top:8px}
+}
