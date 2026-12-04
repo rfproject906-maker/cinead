@@ -14,8 +14,9 @@ function cleanText(value, maxLength) {
 }
 
 // Returns an error response when the account can't create another ad right now.
-export async function allowanceProblem(userId) {
-  const sub = await getActiveSubscription(userId);
+export async function allowanceProblem(user) {
+  const userId = user.id;
+  const sub = await getActiveSubscription(user);
   if (!sub) {
     return json({ error: "Choose a plan to start creating ads.", code: "no_plan" }, 402);
   }
@@ -33,7 +34,7 @@ export async function createBrief(req) {
   const { user, response } = await requireUser();
   if (response) return response;
 
-  const problem = await allowanceProblem(user.id);
+  const problem = await allowanceProblem(user);
   if (problem) return problem;
 
   const body = await req.json().catch(() => null);
