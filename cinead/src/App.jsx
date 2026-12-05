@@ -5,6 +5,7 @@ import { ASPECT_RATIOS, START_FRAME_TYPES, STYLES } from "../shared/ads.js";
 import { AccountProvider, api, useAccount } from "./account.jsx";
 import { AdVideo, DownloadButton, MyAds, useLiveAd } from "./ads.jsx";
 import { CancelPlanModal, DevPromoCodes, PlanPrice, PromoCodeField } from "./promos.jsx";
+import { DevSupportTickets, SupportCenter } from "./support.jsx";
 
 const questions = [
   {
@@ -29,6 +30,11 @@ const questions = [
     question: "Can I cancel my plan?",
     answer:
       "Yes, anytime. Open your account menu and choose Cancel plan. You won't be charged again, and you keep your plan and remaining ads until the end of the billing period.",
+  },
+  {
+    question: "How do I contact you?",
+    answer:
+      "Log in and open the Support tab to send us a message. Our team replies in the same conversation, usually within a day, and you can reply back anytime while it's open.",
   },
 ];
 
@@ -116,6 +122,10 @@ function AccountMenu({ onNavigate }) {
           {account?.user?.isDev && (
             <a href="#promo-codes" onClick={() => { setOpen(false); onNavigate?.(); }}>Promo codes</a>
           )}
+          <a href="#support" onClick={() => { setOpen(false); onNavigate?.(); }}>Support</a>
+          {account?.user?.isDev && (
+            <a href="#support-tickets" onClick={() => { setOpen(false); onNavigate?.(); }}>Support tickets</a>
+          )}
           {!sub && (
             <a href="#pricing" onClick={() => { setOpen(false); onNavigate?.(); }}>Choose a plan</a>
           )}
@@ -147,8 +157,9 @@ function Navbar() {
     ["#pricing", "Pricing"],
     ["#create", "Create"],
     ...(user ? [["#my-ads", "My ads"]] : []),
-    ...(account?.user?.isDev ? [["#promo-codes", "Promo codes"]] : []),
+    ...(account?.user?.isDev ? [["#promo-codes", "Promo codes"], ["#support-tickets", "Tickets"]] : []),
     ["#faq", "FAQ"],
+    ["#support", "Support"],
   ];
 
   function closeMenu() {
@@ -1007,7 +1018,7 @@ function Footer() {
           <span className="brand-mark" aria-hidden="true">A</span>
           AdSpark
         </a>
-        <p>Cinematic 10-second ads, exported in 1080p.</p>
+        <p>Cinematic 10-second ads, exported in 1080p. <a className="inline-link" href="#support">Contact support</a></p>
         <span>© {new Date().getFullYear()} AdSpark</span>
       </div>
     </footer>
@@ -1040,6 +1051,8 @@ export default function App() {
         <CreateAd onAdCreated={() => setLibraryVersion((n) => n + 1)} />
         <MyAds refreshKey={libraryVersion} />
         <FAQ />
+        <SupportCenter />
+        <DevSupportTickets />
         <CallToAction />
       </main>
       <Footer />

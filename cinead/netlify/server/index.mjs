@@ -8,6 +8,7 @@ import {
 import { checkPromoCode, createPromoCode, listPromoCodes, updatePromoCode } from "./lib/promos.mjs";
 import { createBrief, uploadBriefFile } from "./lib/briefs.mjs";
 import { generateAd, getAd, listAds, streamVideo } from "./lib/ads.mjs";
+import { createTicket, getTicket, listAllTickets, listMyTickets, replyToTicket, updateTicket } from "./lib/support.mjs";
 import { json } from "./lib/http.mjs";
 
 const routes = [
@@ -26,6 +27,12 @@ const routes = [
   { method: "GET", pattern: /^\/api\/ads$/, handle: () => listAds() },
   { method: "GET", pattern: /^\/api\/ads\/([^/]+)$/, handle: (req, ctx, [id]) => getAd(req, ctx, id) },
   { method: "GET", pattern: /^\/api\/ads\/([^/]+)\/video$/, handle: (req, ctx, [id]) => streamVideo(req, ctx, id) },
+  { method: "GET", pattern: /^\/api\/support\/tickets$/, handle: () => listMyTickets() },
+  { method: "POST", pattern: /^\/api\/support\/tickets$/, handle: (req) => createTicket(req) },
+  { method: "GET", pattern: /^\/api\/support\/tickets\/([^/]+)$/, handle: (req, ctx, [id]) => getTicket(id) },
+  { method: "PATCH", pattern: /^\/api\/support\/tickets\/([^/]+)$/, handle: (req, ctx, [id]) => updateTicket(req, id) },
+  { method: "POST", pattern: /^\/api\/support\/tickets\/([^/]+)\/messages$/, handle: (req, ctx, [id]) => replyToTicket(req, id) },
+  { method: "GET", pattern: /^\/api\/support\/all$/, handle: (req) => listAllTickets(req) },
 ];
 
 export default async (req, context) => {
