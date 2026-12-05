@@ -108,11 +108,14 @@ export function monthlyPeriod(anchor, now = new Date()) {
   return { start: addMonths(anchor, months), end: addMonths(anchor, months + 1) };
 }
 
-// When this dev account's free plan started. The first time a dev account is seen, its plan starts now.
+// When this dev account's free plan started. The first time a dev account is seen, its plan
+// starts now, or at its first ad if it already made some, so no earlier ad escapes the count.
 async function devPlanStart(userId) {
   const rows = await sql`
     WITH inserted AS (
-      INSERT INTO dev_plans (user_id) VALUES (${userId})
+      INSERT INTO dev_plans (user_id, started_at)
+      SELECT ${userId} AS user_id, LEAST(NOW(), COALESCE(MIN(created_at), NOW())) AS started_at
+      FROM ad_videos WHERE user_id = ${userId}
       ON CONFLICT (user_id) DO NOTHING
       RETURNING started_at
     )
